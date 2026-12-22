@@ -105,7 +105,12 @@ static bool __ustream_ssl_poll(struct ustream_ssl *us)
 	if (ustream_free_guard_check(s, &guard))
 		return false;
 
-	if (!us->connected || us->error)
+	/* Nothing to read after the end of the stream. In fd mode, the
+	 * socket still reports events after the peer closed it, and reading
+	 * the closed session again would report a second end of stream, or
+	 * an error with wolfSSL.
+	 */
+	if (!us->connected || us->error || s->eof)
 		return false;
 
 	do {
@@ -119,6 +124,12 @@ static bool __ustream_ssl_poll(struct ustream_ssl *us)
 				ustream_free_guard_set(s, &guard);
 				ustream_poll(us->conn);
 				if (ustream_free_guard_check(s, &guard))
+					return more;
+
+				/* ustream_poll() can get back here through
+				 * notify_read and read up to the end
+				 */
+				if (s->eof)
 					return more;
 			}
 			ret = __ustream_ssl_read(us, buf, len);
